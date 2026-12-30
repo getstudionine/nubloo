@@ -1,0 +1,5 @@
+.build/
+build/
+.DS_Store
+# These wallpapers are not ours to share.
+previews/event-horizon.jpg
