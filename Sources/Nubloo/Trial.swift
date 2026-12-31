@@ -1,4 +1,5 @@
 import AppKit
+import NublooCore
 
 /// `--try`: drives the widgets on the desktop without a pointer, prints what is wrong, and quits.
 /// It changes the saved widgets, so save and restore the settings around it (scripts/try.sh does).
@@ -41,12 +42,19 @@ enum Trial {
 
         check("the old dark style is now night", (try? JSONDecoder().decode(WidgetLook.self, from: Data(#"{"style":"ink","colour":"auto","type":"standard"}"#.utf8)))?.style == .night)
 
+        let hues: [(RGB, WidgetStyle)] = [([0.8, 0.1, 0.1], .crimson), ([0.9, 0.6, 0.2], .apricot), ([0.2, 0.7, 0.3], .cream), ([0.2, 0.4, 0.9], .paper), ([0.6, 0.3, 0.9], .lilac), ([0.9, 0.3, 0.7], .rose), ([0.5, 0.5, 0.5], .paper)]
+        check("each colour finds its style", hues.allSatisfy { Match.styles(for: $0.0).accent == $0.1 })
+
         for (name, area) in [("a big screen", CGSize(width: 1920, height: 1050)), ("a MacBook Air", CGSize(width: 1470, height: 880)), ("a small one", CGSize(width: 1280, height: 770))] {
             let bounds = CGRect(origin: .zero, size: area)
             check("surprises fit \(name)", (0..<200).allSatisfy { _ in
                 let s = Arranger.surprise(in: area); return s.count >= 3 && apart(s) && s.allSatisfy { bounds.contains($0.frame) } && Set(s.map(\.design)).count == s.count
             })
-            check("setups fit \(name)", Setup.shipped.allSatisfy { let s = $0.widgets(in: area); return apart(s) && s.allSatisfy { bounds.contains($0.frame) } })
+            for n in 0...3 {
+                let s = Match.widgets(for: [0.8, 0.1, 0.1], photos: Array(["a.jpg", "b.jpg", "c.jpg"].prefix(n)), in: area)
+                check("a match with \(n) photos fits \(name)", apart(s) && s.allSatisfy { bounds.contains($0.frame) } && s.compactMap(\.picture).count == n)
+            }
+            for setup in Setup.shipped { let s = setup.widgets(in: area); check("\(setup.name) fits \(name)", apart(s) && s.allSatisfy { bounds.contains($0.frame) }) }
         }
         print(bad == 0 ? "all passed" : "\(bad) failed"); fflush(stdout); exit(bad == 0 ? 0 : 1)
     }

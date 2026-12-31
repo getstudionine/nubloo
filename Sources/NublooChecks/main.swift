@@ -1,4 +1,4 @@
-import DriftCore
+import NublooCore
 import Foundation
 
 var failed = 0
@@ -43,10 +43,48 @@ check("time in words", TimeWords.say(hour: 16, minute: 41) == "twenty to five" &
       && TimeWords.say(hour: 23, minute: 58) == "midnight" && TimeWords.say(hour: 11, minute: 59) == "midday" && TimeWords.say(hour: 13, minute: 1) == "one o’clock"
       && TimeWords.say(hour: 12, minute: 45) == "quarter to one" && TimeWords.say(hour: 0, minute: 4) == "five past twelve")
 check("bad weather is refused", Weather(json: Data("{}".utf8)) == nil)
+let bing = Bing.photos(Data(#"{"images":[{"urlbase":"/th?id=OHR.Fox_EN-US1","title":"","copyright":"A fox (© Someone/Agency)","wp":true},{"urlbase":"/th?id=../x","wp":true},{"urlbase":"/th?id=OHR.No_EN-US2","wp":false}]}"#.utf8))
+check("the list from Bing", bing?.count == 1 && bing?[0].id == "OHR.Fox_EN-US1" && bing?[0].title == "A fox" && bing?[0].by == "© Someone/Agency")
+check("a broken list is refused", Bing.photos(Data("<html>".utf8)) == nil)
+check("only plain names make an address", Bing.full("OHR.X/../y") == nil && Bing.full("OHR.X&a=1") == nil && Bing.full("OHR.Fox_EN-US1")?.absoluteString == "https://www.bing.com/th?id=OHR.Fox_EN-US1_UHD.jpg")
+// A blue sky over a dark hill that is highest in the middle.
+let (sw, sh) = (256, 144), hill = { (x: Int) in 56 + abs(x - 128) / 3 }
+let view = (0..<sh).flatMap { y in (0..<sw).flatMap { x -> [UInt8] in y < hill(x) ? [90, 140, UInt8(100 + y), 255] : [30, 40, 30, 255] } }
+let sky = Skyline(pixels: view, width: sw, height: sh)
+check("the end of the sky", sky.map { s in (8..<248).allSatisfy { abs(s.line[$0] - Double(hill($0)) / 144) < 0.03 } } == true)
+check("the skyline on the screen", sky.map { abs($0.height(0.5, aspect: 256.0 / 144) - ((56.0 / 144 - 0.5) / 0.965 + 0.5)) < 0.03 } == true)
+check("no sky, no skyline", Skyline(pixels: (0..<(sw * sh)).flatMap { i -> [UInt8] in i % 2 == 0 ? [20, 60, 20, 255] : [120, 160, 90, 255] }, width: sw, height: sh) == nil)
 // This Mac's two screens: the main one, and a second one below it.
 let main = CGRect(x: 0, y: 0, width: 1920, height: 1050), below = CGRect(x: 220, y: -956, width: 1470, height: 924)
 check("a maximised window hides the main screen", Cover.hides(free: main, mainHeight: 1080, windows: [CGRect(x: 0, y: 30, width: 1920, height: 1050)]))
 check("and not the other one", !Cover.hides(free: below, mainHeight: 1080, windows: [CGRect(x: 0, y: 30, width: 1920, height: 1050)]))
 check("a window on the second screen hides it", Cover.hides(free: below, mainHeight: 1080, windows: [CGRect(x: 220, y: 1112, width: 1470, height: 924)]))
 check("half a screen hides nothing", !Cover.hides(free: main, mainHeight: 1080, windows: [CGRect(x: 0, y: 30, width: 960, height: 1050)]))
+// Pulse, fed made-up sound.
+func hum(_ hz: Double, _ seconds: Double, _ loud: Float = 0.3) -> [Float] {
+    let step = 2 * Double.pi * hz / 48_000
+    return (0..<Int(seconds * 48_000)).map { (i: Int) -> Float in loud * Float(sin(step * Double(i))) }
+}
+func heard(_ sound: [Float]) -> PulseMeter { let m = PulseMeter(rate: 48_000); m.feed(sound); return m }
+func strongest(_ hz: Double) -> Int { let l = heard(hum(hz, 1)).levels; return l.firstIndex(of: l.max()!)! }
+let bassAt = strongest(60), voiceAt = strongest(700), trebleAt = strongest(9000)
+check("bass comes first and treble last", bassAt <= 1 && voiceAt >= 4 && voiceAt <= 7 && trebleAt >= 10)
+let quiet = heard([Float](repeating: 0, count: 48_000))
+check("silence is still", !quiet.hears && quiet.beat == 0 && quiet.levels.max()! == 0)
+let loudest = heard(hum(200, 2, 0.5)).levels.max()!, softest = heard(hum(200, 2, 0.02)).levels.max()!
+check("quiet songs move as much as loud ones", abs(loudest - softest) < 0.05)
+var bar = hum(1500, 0.5, 0.05)
+for (i, k) in hum(62, 0.12).enumerated() { bar[i] += k * (1 - Float(i) / 5760) }
+let drum = PulseMeter(rate: 48_000)
+var beats = 0, before: Float = 0
+for _ in 0..<16 {
+    for i in stride(from: 0, to: bar.count, by: 480) {
+        drum.feed(Array(bar[i..<min(i + 480, bar.count)]))
+        if drum.beat == 1, before < 1 { beats += 1 }
+        before = drum.beat
+    }
+}
+check("16 drum beats are heard as 14 to 17, heard \(beats)", (14...17).contains(beats))
+let hiss = heard((0..<96_000).map { (_: Int) -> Float in Float.random(in: -1...1) })
+check("levels stay between 0 and 1", hiss.levels.allSatisfy { $0 >= 0 && $0 <= 1 })
 print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)

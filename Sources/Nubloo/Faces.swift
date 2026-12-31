@@ -1,5 +1,5 @@
 import AppKit
-import DriftCore
+import NublooCore
 import SwiftUI
 
 /// The colours a face draws with, worked out from its look.
@@ -12,7 +12,7 @@ struct Tone {
     var faint: Color { ink.opacity(0.16) }
     var soft: Color { ink.opacity(light ? 0.66 : 0.74) }
 
-    init(_ look: WidgetLook, scene: RGB) {
+    init(_ look: WidgetLook, scene: RGB, dark: RGB = [0.05, 0.09, 0.22]) {
         let p = look.style.palette
         light = p?.light ?? false; neutral = p == nil || look.style == .night
         // Automatic is the palette's own accent, or the wallpaper's colour where there is no palette.
@@ -21,8 +21,9 @@ struct Tone {
             c -= c.min() * 0.5
             c *= look.colour == .white ? 0.2 : min(1, 0.36 / (c.x * 0.3 + c.y * 0.55 + c.z * 0.15))
         }
-        ink = Color(p?.text ?? [1, 1, 1]); accent = Color(c); lit = Color(c / max(c.max(), 0.01))
-        onAccent = light ? .white : Color(red: 0.05, green: 0.055, blue: 0.067)
+        if look.style == .shade, look.colour == .auto { c = dark }
+        ink = look.style == .shade ? Color(dark) : Color(p?.text ?? [1, 1, 1]); accent = Color(c); lit = Color(c / max(c.max(), 0.01))
+        onAccent = light || look.style == .shade ? .white : Color(red: 0.05, green: 0.055, blue: 0.067)
     }
 }
 
@@ -37,12 +38,15 @@ struct WidgetFace: View {
     let item: WidgetItem, from: Sources
     /// Glass is drawn by the wallpaper itself. Where there is no wallpaper under it, a plain stand-in is drawn here.
     var standIn = false
+    /// The wallpaper it stands on, when that is not the main screen's.
+    var stage: Stage?
     @ObservedObject var world: World
 
-    init(item: WidgetItem, from: Sources, standIn: Bool = false) { self.item = item; self.from = from; self.standIn = standIn; world = from.world }
+    init(item: WidgetItem, from: Sources, standIn: Bool = false, stage: Stage? = nil) { self.stage = stage; self.item = item; self.from = from; self.standIn = standIn; world = from.world }
 
     var body: some View {
-        let tone = Tone(item.look, scene: world.sceneColour), style = item.look.style, size = item.design.size.points
+        let dark = world.tint.first.map { RGB($0.x, $0.y, $0.z) * 0.42 } ?? RGB(0.05, 0.09, 0.22)
+        let tone = Tone(item.look, scene: world.sceneColour, dark: dark), style = item.look.style, size = item.design.size.points
         let shape = RoundedRectangle(cornerRadius: item.design.corner, style: item.design == .dial ? .circular : .continuous)
         content(tone)
             .frame(width: size.width, height: size.height)
@@ -51,6 +55,11 @@ struct WidgetFace: View {
             .shadow(color: .black.opacity(style == .glass || style == .bare ? 0.30 : 0), radius: 5, y: 1)
             .background { surface(style, shape) }
             .clipShape(shape)
+            .mask {
+                if item.design.size == .wide, style == .bare || style == .shade, world.scene == .summit, !standIn { Summit(stage: stage ?? .desktop, at: CGPoint(x: item.x, y: item.y)) }
+                else if item.design.size == .wide, style == .bare || style == .shade, world.scene == .picture, let l = world.skyline, !standIn { Horizon(stage: stage ?? .desktop, at: CGPoint(x: item.x, y: item.y), sky: l) }
+                else { Rectangle() }
+            }
             .overlay {
                 if style.palette != nil {
                     shape.inset(by: 0.5).stroke(LinearGradient(colors: [.white.opacity(0.26), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom), lineWidth: 1).allowsHitTesting(false)
@@ -69,12 +78,14 @@ struct WidgetFace: View {
                 shape.inset(by: 0.5).stroke(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.08), .white.opacity(0.20)],
                                                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
             }
-        case .bare: Color.white.opacity(0.004)   // nothing to see, but it can still be dragged
+        case .bare, .shade: Color.white.opacity(0.004)   // nothing to see, but it can still be dragged
         default:
             if let p = style.palette {
                 ZStack {
                     shape.fill(LinearGradient(colors: [Color(p.top), Color(p.bottom)], startPoint: .top, endPoint: .bottom))
-                    shape.fill(LinearGradient(colors: [.white.opacity(p.light ? 0.22 : 0.07), .clear], startPoint: .top, endPoint: .center))
+                    // Light falls from the top left, and the bottom edge turns away from it.
+                    shape.fill(RadialGradient(colors: [.white.opacity(p.light ? 0.50 : 0.15), .clear], center: .init(x: 0.12, y: -0.1), startRadius: 0, endRadius: 250))
+                    shape.fill(LinearGradient(colors: [.clear, .black.opacity(p.light ? 0.07 : 0.22)], startPoint: .init(x: 0.5, y: 0.55), endPoint: .bottom))
                 }
             }
         }
@@ -94,7 +105,10 @@ struct WidgetFace: View {
         case .drive: HardDisk(stats: stats, tone: tone)
         case .dayArc: DayArc(world: world, tone: tone).padding(18)
         case .dial: Watch(world: world, tone: tone)
-        case .stack: Stack(world: world, tone: tone)
+        case .stack: Rollers(world: world, tone: tone)
+        case .neon: NeonClock(world: world, tone: tone)
+        case .hourglass: Hourglass(world: world, tone: tone)
+        case .cassette: Cassette(world: world, tone: tone)
         case .words: Words(world: world, tone: tone).padding(20)
         case .date: TearOff(world: world, tone: tone)
         case .month: MonthFace(world: world, tone: tone).padding(14)
@@ -114,6 +128,13 @@ struct WidgetFace: View {
         case .gauges: Dashboard(stats: stats, tone: tone)
         case .processor: Meter(stats: stats, tone: tone)
         case .network: Traffic(stats: stats, tone: tone)
+        case .tall: BigClock(world: world, tone: tone, heavy: false)
+        case .frost: BigClock(world: world, tone: tone, heavy: true)
+        case .planner: Planner(world: world, agenda: from.agenda, tone: tone).padding(18)
+        case .reminders: TaskList(world: world, agenda: from.agenda, tone: tone).padding(18)
+        case .note: PaperNote(text: item.text, tone: tone)
+        case .photo, .photoWide: PhotoFace(file: item.picture, tone: tone, wide: item.design == .photoWide)
+        case .sunrise: SunriseFace(world: world, tone: tone).padding(15)
         }
     }
 }
@@ -121,13 +142,14 @@ struct WidgetFace: View {
 // MARK: - Parts
 
 func degrees(_ c: Double) -> String {
-    Measurement(value: c, unit: UnitTemperature.celsius)
+    let s = Measurement(value: c, unit: UnitTemperature.celsius)
         .formatted(.measurement(width: .narrow, usage: .weather, hidesScaleName: true, numberFormatStyle: .number.precision(.fractionLength(0))))
+    return s == "-0°" ? "0°" : s   // a little below zero rounds to nothing
 }
 private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
 
 /// The Mac's own 12 or 24 hour time: the digits, and AM or PM if it is used.
-private func clock(_ date: Date) -> (digits: String, mark: String?) {
+func clock(_ date: Date) -> (digits: String, mark: String?) {
     let f = DateFormatter(); f.timeStyle = .short
     let all = f.string(from: date), mark = Calendar.current.component(.hour, from: date) < 12 ? f.amSymbol! : f.pmSymbol!
     return all.contains(mark) ? (all.replacingOccurrences(of: mark, with: "").trimmingCharacters(in: .whitespaces), mark) : (all, nil)
@@ -148,7 +170,7 @@ struct EmptyNote: View {
 // MARK: - Time
 
 private struct DayArc: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         TimelineView(.everyMinute) { line in
             let now = world.now(line.date), t = clock(now)
@@ -166,8 +188,8 @@ private struct DayArc: View {
 }
 
 /// Today's path of the sun from midnight to midnight, with the horizon and where the sun is now.
-private struct SunLine: View {
-    let world: World, now: Date, tone: Tone
+struct SunLine: View {
+    @ObservedObject var world: World; let now: Date, tone: Tone
     var body: some View {
         Canvas { ctx, size in
             let day = Calendar.current.startOfDay(for: now), n = 72
@@ -188,29 +210,18 @@ private struct SunLine: View {
     }
 }
 
-private struct Stack: View {
-    let world: World, tone: Tone
-    var body: some View {
-        TimelineView(.everyMinute) { line in
-            let now = world.now(line.date), t = clock(now).digits.split(whereSeparator: { !$0.isNumber }).map(String.init)
-            VStack(spacing: -22) {
-                Text((t.first ?? "").count < 2 ? "0" + (t.first ?? "") : t[0])
-                Text(t.count > 1 ? t[1] : "").foregroundStyle(tone.accent)
-            }
-            .font(.system(size: 82, weight: .bold)).monospacedDigit().tracking(-3)
-        }
-    }
-}
-
 private struct Words: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         TimelineView(.everyMinute) { line in
             let now = world.now(line.date), c = Calendar.current.dateComponents([.hour, .minute], from: now)
             VStack(alignment: .leading, spacing: 6) {
                 Spacer(minLength: 0)
-                Text(TimeWords.say(hour: c.hour!, minute: c.minute!).prefix(1).uppercased() + TimeWords.say(hour: c.hour!, minute: c.minute!).dropFirst())
-                    .font(.system(size: 40, weight: .bold)).tracking(-0.8).lineSpacing(-4).lineLimit(2).minimumScaleFactor(0.6)
+                let said = TimeWords.say(hour: c.hour!, minute: c.minute!), words = said.split(separator: " ").map(String.init), last = words.last ?? "", first = words.dropLast().joined(separator: " ")
+                VStack(alignment: .leading, spacing: -9) {
+                    if !first.isEmpty { Text(first.prefix(1).uppercased() + first.dropFirst()).font(.system(size: 31, weight: .light)).tracking(-0.4) }
+                    Text(first.isEmpty ? last.prefix(1).uppercased() + last.dropFirst() : last).font(.system(size: 58, weight: .heavy)).tracking(-2.2)
+                }.lineLimit(1).minimumScaleFactor(0.5)
                 Text(now, format: .dateTime.weekday(.wide).day().month(.wide)).font(.system(size: 14, weight: .semibold)).foregroundStyle(tone.accent)
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
@@ -219,8 +230,8 @@ private struct Words: View {
 
 // MARK: - Calendar
 
-private struct MonthFace: View {
-    let world: World, tone: Tone
+struct MonthFace: View {
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         TimelineView(.everyMinute) { line in
             let c = Calendar.current, now = world.now(line.date), today = c.component(.day, from: now)
@@ -249,7 +260,7 @@ private struct MonthFace: View {
 }
 
 private struct WeekFace: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         TimelineView(.everyMinute) { line in
             let c = Calendar.current, now = world.now(line.date), start = c.dateInterval(of: .weekOfYear, for: now)!.start
@@ -271,7 +282,7 @@ private struct WeekFace: View {
 
 /// A row a month and a dot a day, so the year fills up from the top.
 private struct YearFace: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         TimelineView(.everyMinute) { line in
             let c = Calendar.current, now = world.now(line.date), year = c.component(.year, from: now)
@@ -301,7 +312,7 @@ private struct YearFace: View {
 }
 
 private struct UpNext: View {
-    let world: World; @ObservedObject var agenda: Agenda; let tone: Tone
+    @ObservedObject var world: World; @ObservedObject var agenda: Agenda; let tone: Tone
     private func when(_ e: Agenda.Event) -> String {
         let c = Calendar.current, now = world.now()
         let day = c.isDate(e.start, inSameDayAs: now) || e.start < now ? "" : c.isDate(e.start, inSameDayAs: now.addingTimeInterval(86400)) ? "Tomorrow" : e.start.formatted(.dateTime.weekday(.abbreviated))
@@ -334,7 +345,7 @@ private struct UpNext: View {
 // MARK: - Weather
 
 struct WeatherMissing: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         EmptyNote(symbol: "cloud", title: world.place == nil ? "No place found" : "Waiting for the weather",
                   line: world.place == nil ? "Your time zone has no city to use." : "It comes when you are online.", tone: tone)
@@ -343,7 +354,7 @@ struct WeatherMissing: View {
 
 /// The next hours as one line that rises and falls with the temperature.
 private struct HoursFace: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         if let w = world.weather, w.hours.count >= 6 {
             let all = Array(w.hours.prefix(12)), low = all.map(\.temperature).min()!, high = max(all.map(\.temperature).max()!, low + 3)
@@ -379,7 +390,7 @@ private struct HoursFace: View {
 }
 
 private struct DaysFace: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         if let w = world.weather, let low = w.days.map(\.low).min(), let high = w.days.map(\.high).max() {
             let span = max(high - low, 1), tall = 44.0
@@ -403,7 +414,7 @@ private struct DaysFace: View {
 
 /// Tonight's moon with its real phase.
 private struct MoonFace: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     private static let seas: [(Double, Double, Double)] = [(-0.35, -0.38, 0.24), (0.10, -0.42, 0.17), (0.34, -0.20, 0.19), (-0.48, 0.05, 0.22), (0.45, 0.10, 0.12), (-0.20, 0.42, 0.13), (0.10, 0.02, 0.10)]
     var body: some View {
         TimelineView(.everyMinute) { line in
@@ -437,7 +448,7 @@ private struct MoonFace: View {
 // MARK: - Music
 
 struct Artwork: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         if let c = world.cover { Image(nsImage: c).resizable().aspectRatio(contentMode: .fill) } else {
             ZStack {
@@ -521,6 +532,8 @@ enum Record {
 /// Turned by the window server, so it costs this app nothing while it moves.
 struct Turning: NSViewRepresentable {
     let cover: NSImage?, playing: Bool
+    /// Turned instead of a record.
+    var still: NSImage? = nil
     final class Disc: NSView {
         let disc = CALayer(); weak var shown: NSImage?; var drawn = false
         override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; layer?.addSublayer(disc); disc.speed = 0 }
@@ -545,7 +558,7 @@ struct Turning: NSViewRepresentable {
     }
     func makeNSView(context: Context) -> Disc { Disc() }
     func updateNSView(_ v: Disc, context: Context) {
-        if !v.drawn || v.shown !== cover { v.disc.contents = Record.picture(cover); v.shown = cover; v.drawn = true }
+        if !v.drawn || v.shown !== cover { v.disc.contents = still ?? Record.picture(cover); v.shown = cover; v.drawn = true }
         v.play(playing)
     }
 }

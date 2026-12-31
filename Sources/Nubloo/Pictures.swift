@@ -1,12 +1,12 @@
 import AppKit
-import DriftCore
+import NublooCore
 import ImageIO
 import Metal
 import UniformTypeIdentifiers
 
 /// The user's own pictures, kept in Application Support. They stay on this Mac: none come with the app.
 enum Pictures {
-    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Drift/Pictures")
+    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Nubloo/Pictures")
 
     static func all() -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
@@ -30,6 +30,27 @@ enum Pictures {
         }
         try FileManager.default.copyItem(at: url, to: folder.appendingPathComponent(name))
         return name
+    }
+
+    static func small(_ file: String) -> CGImage? { small(at: folder.appendingPathComponent(file)) }
+    static func small(at url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 720,
+                                                               kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary)
+    }
+
+    /// Where its sky ends, if it has a clear one.
+    static func skyline(_ file: String) -> Skyline? {
+        guard let source = CGImageSourceCreateWithURL(folder.appendingPathComponent(file) as CFURL, nil),
+              let i = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 480,
+                                                                      kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else { return nil }
+        var bytes = [UInt8](repeating: 0, count: i.width * i.height * 4)
+        let drawn = bytes.withUnsafeMutableBytes { b in
+            guard let c = CGContext(data: b.baseAddress, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height)); return true
+        }
+        return drawn ? Skyline(pixels: bytes, width: i.width, height: i.height) : nil
     }
 
     /// The colour widgets take from a picture.

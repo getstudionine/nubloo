@@ -1,10 +1,12 @@
 import AppKit
 import Combine
-import DriftCore
+import NublooCore
+import IOKit.ps
+import IOKit.pwr_mgt
 import QuartzCore
 
 /// One screen's wallpaper: a window behind the desktop icons that lets every click through.
-/// The Mac's own wallpaper is never changed; it is there again when Drift quits.
+/// The Mac's own wallpaper is never changed; it is there again when Nubloo quits.
 @MainActor
 final class WallpaperWindow: NSWindow {
     let canvas: WallpaperView
@@ -28,10 +30,10 @@ final class WallpaperWindow: NSWindow {
 final class WallpaperView: NSView {
     private let renderer: Renderer, world: World, metal = CAMetalLayer()
     private var link: CADisplayLink?
-    private var clock = 40.0, last = 0.0, windDrift = 0.0, music = 0.0
+    private var clock = 40.0, last = 0.0, windDrift = 0.0, music = 0.0, pulse = 0.0
     private var from = SceneKind.sky, to: SceneKind, fade = 1.0
     private var picture: String?, fromTexture: MTLTexture?, toTexture: MTLTexture?
-    private var colour = RGB(0.3, 0.9, 0.62)
+    private var colour = RGB(0.3, 0.9, 0.62), fromTint: [Uniforms.F] = [], toTint: [Uniforms.F]
     /// The sky's own values, worked out twice a second instead of every frame.
     private var moment: Moment, momentAt = 0.0
     /// Glass panels on this screen, in points from its top left.
@@ -46,7 +48,7 @@ final class WallpaperView: NSView {
     private var stillTimer: Timer?
 
     init(renderer: Renderer, world: World) {
-        self.renderer = renderer; self.world = world; to = world.scene; from = world.scene; moment = world.moment
+        self.renderer = renderer; self.world = world; to = world.scene; from = world.scene; toTint = world.tint; moment = world.moment
         super.init(frame: .zero)
         metal.device = renderer.device; metal.pixelFormat = Renderer.format; metal.framebufferOnly = true
         metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB); metal.isOpaque = true; metal.maximumDrawableCount = 2
@@ -59,7 +61,7 @@ final class WallpaperView: NSView {
         size()
     }
 
-    /// Pixels a point. Drift's own scenes are soft, so one is enough, a quarter of the work on a Retina screen.
+    /// Pixels a point. Nubloo's own scenes are soft, so one is enough, a quarter of the work on a Retina screen.
     /// Pictures are cheap to draw and need every pixel.
     private var density = 1.0
     private func size() {
@@ -86,13 +88,13 @@ final class WallpaperView: NSView {
     /// one wallpaper fading into another, and the aurora when it moves with music.
     private var rate: Float = 0
     private func setRate() {
-        let new: Float = dragging ? 60 : fade < 1 || (to == .aurora && music > 0.02) ? 30 : 15
+        let new: Float = dragging ? 60 : fade < 1 || (to == .aurora && music > 0.02) || pulse > 0.01 || world.ear.listening || world.tune.motion == .lively ? 30 : 15
         guard let link, new != rate || link.preferredFrameRateRange.preferred != new else { return }
         rate = new; link.preferredFrameRateRange = .init(minimum: new, maximum: new, preferred: new)
     }
 
     /// Draws once now when nothing is moving, after a change in the menu or a widget that was moved.
-    func refresh() { if pace == .still { momentAt = 0; fade = 1; to = world.scene; picture = world.picture; toTexture = world.texture; draw(0) } else { momentAt = 0 } }
+    func refresh() { if pace == .still { momentAt = 0; fade = 1; to = world.scene; picture = world.picture; toTexture = world.texture; toTint = world.tint; draw(0) } else { momentAt = 0 } }
 
     func end() { link?.invalidate(); link = nil; stillTimer?.invalidate() }
 
@@ -102,25 +104,28 @@ final class WallpaperView: NSView {
     }
 
     private func draw(_ step: Double) {
-        clock += step; if clock > 36000 { clock = 40 }
+        let quick = step * world.tune.speed
+        clock += quick; if clock > 36000 { clock = 40 }
         if CACurrentMediaTime() - momentAt > 0.5 { moment = world.moment; momentAt = CACurrentMediaTime() }
-        if world.scene != to || world.picture != picture {
-            from = to; fromTexture = toTexture; to = world.scene; picture = world.picture; toTexture = world.texture; fade = 0
+        if world.scene != to || world.picture != picture || world.tint != toTint {
+            from = to; fromTint = toTint; toTint = world.tint; fromTexture = toTexture; to = world.scene; picture = world.picture; toTexture = world.texture; fade = 0
         }
         fade = min(1, fade + step / 1.4)
         if fade >= 1 { fromTexture = nil }
         size()
         guard bounds.width > 0, let drawable = metal.nextDrawable() else { return }
-        windDrift += step * (0.006 + moment.wind * 0.0006)
-        let playing = world.track?.playing == true
+        windDrift += quick * (0.006 + moment.wind * 0.0006)
+        let playing = world.track?.playing == true && world.tune.music
         music += ((playing ? 1 : 0) - music) * min(1, step * 0.8)
         colour += (world.coverColour - colour) * Float(min(1, step * 0.8))
         var u = Uniforms()
         u.res = .init(Float(bounds.width * density), Float(bounds.height * density), Float(clock), Float(density))
         moment.fill(&u, aspect: bounds.width / bounds.height)
         u.extra.y = Float(windDrift); u.music = .init(Float(music), colour.x, colour.y, colour.z)
-        u.scene = .init(Float(from.rawValue), Float(to.rawValue), Float(fade), 0)
-        u.setGlass(glass)
+        u.scene = .init(Float(from.rawValue), Float(to.rawValue), Float(fade), 0); u.extra.w = world.steady ? 1 : 0
+        pulse += ((world.ear.listening && world.track?.playing == true ? 1 : 0) - pulse) * min(1, step * 1.6)
+        u.setPulse(world.ear.heard, show: pulse, strength: world.tune.strength ?? 1)
+        world.tune.fill(&u); u.setTint(from: fromTint, to: toTint); u.setGlass(glass)
         renderer.draw(u, from: fromTexture, to: toTexture, into: drawable.texture, present: drawable); frames += 1
         setRate()
     }
@@ -129,12 +134,16 @@ final class WallpaperView: NSView {
 /// Keeps one wallpaper on every screen and stops drawing whenever nobody can see it.
 @MainActor
 final class WallpaperController {
-    private let renderer: Renderer, world: World
+    let renderer: Renderer
+    private let world: World
     private(set) var windows: [WallpaperWindow] = []
     private var asleep = false, locked = false
     private var watch: Timer?, bag = Set<AnyCancellable>()
     var gpuCost: Double { renderer.measuring = true; return renderer.lastCost }
-    var paused = false { didSet { update() } }
+    var paused: Bool { get { world.tune.motion == .still } set { world.tune.motion = newValue ? .still : .calm } }
+    /// Asks for one frame a minute while the Mac runs on its battery.
+    var savesBattery = Settings.savesBattery { didSet { update() } }
+    private var onBattery: Bool { IOPSGetProvidingPowerSourceType(nil)?.takeUnretainedValue() as String? == kIOPMBatteryPowerKey }
     var glass: () -> [(frame: CGRect, corner: CGFloat)] = { [] }
 
     init(renderer: Renderer, world: World) {
@@ -155,6 +164,9 @@ final class WallpaperController {
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.locked = false; self?.update() } }.store(in: &bag)
         world.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
             MainActor.assumeIsolated { self?.windows.forEach { $0.canvas.refresh() } } }.store(in: &bag)
+        world.$tune.map(\.motion).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in MainActor.assumeIsolated { self?.update() } }.store(in: &bag)
+        world.$tune.map(\.pulse).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in MainActor.assumeIsolated { self?.update() } }.store(in: &bag)
+        world.$track.map { $0?.playing == true }.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in MainActor.assumeIsolated { self?.update() } }.store(in: &bag)
         rebuild()
         // macOS says when a window is fully hidden, but not when only a strip under the menu bar is left.
         watch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.update() } }
@@ -181,12 +193,14 @@ final class WallpaperController {
     }
 
     private func update() {
-        let still = ProcessInfo.processInfo.isLowPowerModeEnabled || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || paused
+        let still = ProcessInfo.processInfo.isLowPowerModeEnabled || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || paused || (savesBattery && onBattery)
         let covers = asleep || locked ? [] : Self.bigWindows()
         for w in windows {
             let visible = w.occlusionState.contains(.visible) && !asleep && !locked && !Self.covered(w, by: covers)
             w.canvas.pace = !visible ? .stopped : still ? .still : .live
         }
+        // Heard only while a song plays and a moving wallpaper is in sight.
+        world.ear.want(world.tune.pulse == true && world.track?.playing == true && windows.contains { $0.canvas.pace == .live })
     }
 
     /// Frames of ordinary app windows, from the top left of the main screen.

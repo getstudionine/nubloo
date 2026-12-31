@@ -12,49 +12,70 @@ if let i = CommandLine.arguments.firstIndex(of: "--widgets"), CommandLine.argume
     do { try MainActor.assumeIsolated { try SetupPictures.sheet(CommandLine.arguments[i + 1]) }; exit(0) } catch { print("\(error)"); exit(1) }
 }
 
+if let i = CommandLine.arguments.firstIndex(of: "--pulse"), CommandLine.arguments.count > i + 1 {
+    do { try MainActor.assumeIsolated { try Shots.pulse(CommandLine.arguments[i + 1]) }; exit(0) } catch { print("\(error)"); exit(1) }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private var world: World!, wallpaper: WallpaperController!, widgets: WidgetController!, studio: Studio!, item: NSStatusItem!
+    private var world: World!, wallpaper: WallpaperController!, widgets: WidgetController!, item: NSStatusItem!, gallery: Gallery!
 
     func applicationDidFinishLaunching(_ n: Notification) {
         do {
             let renderer = try Renderer()
             world = World(renderer: renderer); wallpaper = WallpaperController(renderer: renderer, world: world)
-            widgets = WidgetController(from: Sources(world: world, stats: Stats(), agenda: Agenda())); studio = Studio(widgets: widgets, renderer: renderer)
+            widgets = WidgetController(from: Sources(world: world, stats: Stats(), agenda: Agenda()))
         } catch {
-            let a = NSAlert(); a.messageText = "Drift can't draw on this Mac"; a.informativeText = error.localizedDescription; a.runModal()
+            let a = NSAlert(); a.messageText = "Nubloo can't draw on this Mac"; a.informativeText = error.localizedDescription; a.runModal()
             NSApp.terminate(nil); return
         }
         wallpaper.glass = { [weak self] in self?.widgets.glass ?? [] }
         widgets.onChange = { [weak self] dragging in self?.wallpaper.placeGlass(dragging: dragging) }
         widgets.show(); world.start()
+        gallery = Gallery(world: world, wallpaper: wallpaper, widgets: widgets)
+        gallery.model.addPictures = { [weak self] in self?.addPictures() }
+        gallery.model.use = { [weak self] in self?.use($0) }
+        MainMenu.install(self, open: #selector(openGallery), add: #selector(addFromMenu), find: #selector(find), settings: #selector(openSettings))
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "water.waves", accessibilityDescription: "Drift")
+        item.button?.image = NSImage(systemSymbolName: "water.waves", accessibilityDescription: "Nubloo")
         let menu = NSMenu(); menu.delegate = self; item.menu = menu
+        // Opened by a person, the window shows. Opened by the Mac at login, only the wallpaper does.
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let atLogin = event?.eventID == kAEOpenApplication && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        if CommandLine.arguments.contains("--studio") { gallery.model.picking = true; gallery.model.side = .widgets }
+        if CommandLine.arguments.contains(where: ["--quiet", "--studio"].contains) { gallery.show(quietly: true) }
+        else if !atLogin, !CommandLine.arguments.contains(where: ["--try", "--report"].contains) { gallery.show() }
+        if let i = CommandLine.arguments.firstIndex(of: "--press") { gallery.press(Array(CommandLine.arguments[(i + 1)...])) }
         if let i = CommandLine.arguments.firstIndex(of: "--use"), let s = Setup.here.first(where: { $0.id == CommandLine.arguments.last }), i > 0 { use(s) }
         if CommandLine.arguments.contains("--try") { Trial.run(widgets) }
-        if CommandLine.arguments.contains("--studio") { studio.show(quietly: true) }
         if CommandLine.arguments.contains("--pause") { wallpaper.paused = true }
         if CommandLine.arguments.contains("--report") { report() }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { gallery?.show(); return false }
+    @objc private func openGallery() { gallery.show() }
+    @objc private func openSettings() { gallery.show(); gallery.model.settings = true }
+    @objc private func find() { gallery.show(); gallery.model.finding += 1 }
+    @objc private func addFromMenu() { addPictures() }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        add(menu, "Open Nubloo", false) { $0.gallery.show() }
+        menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: "Setups"))
         for s in Setup.here { add(menu, s.name, false, tip: s.line) { $0.use(s) } }
         if NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.studionine.cooper") == nil {
             add(menu, "Get Cooper for the Matching Dock…", false) { _ in NSWorkspace.shared.open(URL(string: "https://getstudionine.com/cooper")!) }
         }
         menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title: "Wallpaper"))
-        for s in SceneKind.drawn { add(menu, s.title, world.scene == s, tip: s.about) { $0.world.show(s) } }
-        menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title: "Your Pictures"))
-        for p in Pictures.all() { add(menu, Pictures.title(p), world.picture == p) { $0.world.show(picture: p) } }
-        add(menu, "Add Pictures…", false) { $0.addPictures() }
+        // The favourites, or a few to start with. The rest are in the window.
+        let liked = gallery.model.walls.filter { gallery.model.liked.contains($0.id) }
+        menu.addItem(.sectionHeader(title: liked.isEmpty ? "Wallpapers" : "Favourites"))
+        for w in liked.isEmpty ? Array(gallery.model.walls.prefix(6)) : liked { add(menu, w.name, world.current == w.id, tip: w.line) { $0.world.show(w) } }
+        add(menu, "Next Wallpaper", false) { $0.gallery.model.surprise() }
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: "Widgets"))
-        add(menu, "Widget Studio…", false) { $0.studio.show() }
+        add(menu, "Add Widgets…", false) { $0.gallery.model.picking = true; $0.gallery.model.side = .widgets; $0.gallery.show() }
         add(menu, "Surprise Me", false, tip: "Puts a new mix of widgets on your desktop") { $0.widgets.surprise() }
         if widgets.before != nil { add(menu, "Go Back to the Last Desktop", false) { $0.widgets.goBack() } }
         if !widgets.items.isEmpty { add(menu, "Remove All Widgets", false) { $0.widgets.replace([]) } }
@@ -70,23 +91,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let p = world.place {
             add(menu, "Weather for \(p.name) by Open-Meteo", false) { _ in NSWorkspace.shared.open(URL(string: "https://open-meteo.com")!) }
         }
-        menu.addItem(withTitle: "Quit Drift", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Nubloo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
     /// The wallpaper and the widgets of a setup. Its dock is Cooper's to change.
     private func use(_ s: Setup) {
         world.tryTime = s.time
-        if let p = s.picture { world.show(picture: p) } else { world.show(s.scene) }
+        if s.id == "crimson", let p = world.picture, Photos.id(p) == nil {} else if let p = s.picture { world.show(picture: p) } else { world.show(s.scene) }
         widgets.replace(s.widgets(in: widgets.area))
     }
 
     private func addPictures() {
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.image]; panel.allowsMultipleSelection = true
-        panel.message = "Drift keeps its own copy of the pictures you choose."
+        panel.message = "Nubloo keeps its own copy of the pictures you choose."
         NSApp.activate()
         guard panel.runModal() == .OK else { return }
         do {
             let names = try panel.urls.map(Pictures.add)
+            gallery.model.reload()
             if let last = names.last { world.show(picture: last) }
         } catch { NSAlert(error: error).runModal() }
     }
@@ -115,5 +137,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 let app = NSApplication.shared
 let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(Settings.inDock ? .regular : .accessory)
 app.run()

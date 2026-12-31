@@ -3,7 +3,7 @@ import AppKit
 /// What macOS says is playing in any app: a video in Brave, Chrome, Safari, Arc, Firefox or Edge, a podcast, VLC...
 /// Read through NowPlaying.dylib (Resources/NowPlayingHelper.m) run by /usr/bin/perl, because since macOS 15.4 the
 /// system's Now Playing answers only Apple's own programs. The helper writes a line whenever something changes, so
-/// this costs nothing while idle, and it ends by itself when Drift quits (its input closes).
+/// this costs nothing while idle, and it ends by itself when Nubloo quits (its input closes).
 @MainActor
 final class NowPlayingStream {
     struct Item: Equatable {
@@ -37,7 +37,7 @@ final class NowPlayingStream {
     func start() {
         guard process == nil, let lib = Bundle.main.url(forResource: "NowPlaying", withExtension: "dylib"),
               FileManager.default.isExecutableFile(atPath: "/usr/bin/perl") else { return }
-        // Writing to a helper that just ended must not end Drift.
+        // Writing to a helper that just ended must not end Nubloo.
         signal(SIGPIPE, SIG_IGN)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
@@ -58,7 +58,7 @@ final class NowPlayingStream {
             process = p
             input = inp.fileHandleForWriting
         } catch {
-            NSLog("Drift: now playing helper did not start: \(error.localizedDescription)")
+            NSLog("Nubloo: now playing helper did not start: \(error.localizedDescription)")
         }
     }
 

@@ -1,5 +1,5 @@
 import AppKit
-import DriftCore
+import NublooCore
 import SwiftUI
 
 // Widgets as small real things, after Cooper's: the same flip clock, tear-off pad, record player, rev counter, glass,
@@ -82,7 +82,7 @@ private struct FlapUnit: View {
 }
 
 struct FlipClock: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         TimelineView(.everyMinute) { line in
             let t = clockParts(world.now(line.date))
@@ -98,7 +98,7 @@ struct FlipClock: View {
 
 /// A steel watch: a recessed dial, a minute track, tapered hands and a date window.
 struct Watch: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     private struct Hand: Shape {
         let length: CGFloat, wide: CGFloat, tail: CGFloat
         func path(in r: CGRect) -> Path {
@@ -148,7 +148,7 @@ struct Watch: View {
 
 /// The bottom row fills up with the seconds.
 struct LEDClock: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     private static let digits: [Character: [String]] = [
         "0": ["###", "#.#", "#.#", "#.#", "###"], "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["###", "..#", "###", "#..", "###"],
         "3": ["###", "..#", "###", "..#", "###"], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "###", "..#", "###"],
@@ -183,7 +183,7 @@ struct LEDClock: View {
 
 /// A pad you tear a page from every day.
 struct TearOff: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         TimelineView(.everyMinute) { line in
             let now = world.now(line.date)
@@ -219,7 +219,7 @@ struct TearOff: View {
 
 /// What is left of the month, with its weeks as a wall calendar has them.
 struct MonthLeft: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         TimelineView(.everyMinute) { line in
             let c = Calendar.current, now = world.now(line.date), days = c.range(of: .day, in: .month, for: now)!.count, today = c.component(.day, from: now)
@@ -249,7 +249,7 @@ struct MonthLeft: View {
 
 /// The real sky over hills: the sun or moon where it is now, with the clouds, rain or snow of the moment.
 struct SkyWindow: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         TimelineView(.everyMinute) { line in
             let now = world.now(line.date), start = Calendar.current.startOfDay(for: now), times = world.sunTimes(on: now)
@@ -323,7 +323,7 @@ struct SkyWindow: View {
 
 /// Now, and where it sits between the day's low and high.
 struct Thermometer: View {
-    let world: World, tone: Tone
+    @ObservedObject var world: World; let tone: Tone
     var body: some View {
         if let w = world.weather {
             let at = max(0, min(1, (w.temperature - w.low) / max(w.high - w.low, 0.1)))

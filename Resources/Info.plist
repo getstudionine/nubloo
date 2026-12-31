@@ -2,10 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>com.studionine.drift</string>
-  <key>CFBundleName</key><string>Drift</string>
-  <key>CFBundleDisplayName</key><string>Drift</string>
-  <key>CFBundleExecutable</key><string>Drift</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Pulse moves your wallpaper with the music your Mac plays. The sound is never kept or sent anywhere.</string>
+  <key>CFBundleIdentifier</key><string>com.studionine.nubloo</string>
+  <key>CFBundleName</key><string>Nubloo</string>
+  <key>CFBundleDisplayName</key><string>Nubloo</string>
+  <key>CFBundleExecutable</key><string>Nubloo</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>__VERSION__</string>
   <key>CFBundleVersion</key><string>__VERSION__</string>
@@ -14,6 +17,7 @@
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSCalendarsFullAccessUsageDescription</key><string>The Up Next widget shows your next events. They stay on this Mac.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>The Reminders widget shows your list and ticks things off. It stays on this Mac.</string>
   <key>NSHumanReadableCopyright</key><string>studio nine</string>
 </dict>
 </plist>

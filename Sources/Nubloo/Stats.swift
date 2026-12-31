@@ -111,6 +111,11 @@ final class Stats: ObservableObject {
 final class Agenda: ObservableObject {
     struct Event: Identifiable, Equatable { var id: String, title: String, start: Date, allDay: Bool, colour: Color }
     @Published var events: [Event] = []
+    /// What is left of today, for the planner.
+    @Published var today: [Event] = []
+    struct Item: Identifiable, Equatable { var id: String, title: String, due: Date?, colour: Color }
+    @Published var tasks: [Item] = []
+    @Published var allowedTasks = EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
     @Published var allowed = EKEventStore.authorizationStatus(for: .event) == .fullAccess
     private var store: EKEventStore?, watcher: Any?, timer: Timer?
 
@@ -136,13 +141,40 @@ final class Agenda: ObservableObject {
         } else if !allowed { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!) }
     }
 
+    func askReminders() {
+        if EKEventStore.authorizationStatus(for: .reminder) == .notDetermined {
+            let s = store ?? EKEventStore(); store = s
+            s.requestFullAccessToReminders { [weak self] _, _ in DispatchQueue.main.async { self?.read() } }
+        } else if !allowedTasks { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders")!) }
+    }
+    /// Ticks one off in Reminders.
+    func finish(_ t: Item) {
+        guard let store, let r = store.calendarItem(withIdentifier: t.id) as? EKReminder else { return }
+        r.isCompleted = true
+        do { try store.save(r, commit: true); tasks.removeAll { $0.id == t.id } } catch { NSSound.beep() }
+    }
+    private func readTasks() {
+        allowedTasks = EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
+        guard allowedTasks, let store else { return }
+        store.fetchReminders(matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)) { found in
+            let all = (found ?? []).map { Item(id: $0.calendarItemIdentifier, title: $0.title ?? "Untitled", due: $0.dueDateComponents.flatMap { Calendar.current.date(from: $0) }, colour: Color(nsColor: $0.calendar.color)) }
+                .sorted { ($0.due ?? .distantFuture, $0.title) < ($1.due ?? .distantFuture, $1.title) }
+            DispatchQueue.main.async { [weak self] in if self?.tasks != all { self?.tasks = all } }
+        }
+    }
+
     private func read() {
+        readTasks()
         allowed = EKEventStore.authorizationStatus(for: .event) == .fullAccess
         guard allowed, let store else { return }
         let now = Date(), p = store.predicateForEvents(withStart: now, end: now.addingTimeInterval(7 * 86400), calendars: nil)
         let next = store.events(matching: p).filter { $0.endDate > now }.sorted { ($0.startDate, $0.title ?? "") < ($1.startDate, $1.title ?? "") }.prefix(3)
             .map { Event(id: ($0.eventIdentifier ?? "") + "\($0.startDate!)", title: $0.title ?? "Untitled", start: $0.startDate, allDay: $0.isAllDay, colour: Color(nsColor: $0.calendar.color)) }
         if events != Array(next) { events = Array(next) }
+        let end = Calendar.current.startOfDay(for: now).addingTimeInterval(86400)
+        let rest = store.events(matching: store.predicateForEvents(withStart: now, end: end, calendars: nil)).filter { $0.endDate > now }.sorted { $0.startDate < $1.startDate }.prefix(4)
+            .map { Event(id: ($0.eventIdentifier ?? "") + "\($0.startDate!)", title: $0.title ?? "Untitled", start: $0.startDate, allDay: $0.isAllDay, colour: Color(nsColor: $0.calendar.color)) }
+        if today != Array(rest) { today = Array(rest) }
     }
 
     func sample(_ day: Date) {
@@ -150,5 +182,7 @@ final class Agenda: ObservableObject {
         events = [("Coffee with Mara", 9.5, Color.orange), ("Design review", 11, .cyan), ("Train to Porto", 17.25, .pink)].enumerated().map {
             Event(id: "\($0)", title: $1.0, start: start.addingTimeInterval($1.1 * 3600), allDay: false, colour: $1.2)
         }
+        today = events; allowedTasks = true
+        tasks = [("Water the plants", 0.0), ("Book the ferry", 1), ("Send Mara the photos", 1), ("New bike light", 3)].map { Item(id: $0.0, title: $0.0, due: c.startOfDay(for: day).addingTimeInterval($0.1 * 86400), colour: .orange) }
     }
 }

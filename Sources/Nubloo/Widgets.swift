@@ -1,6 +1,6 @@
 import AppKit
 import Combine
-import DriftCore
+import NublooCore
 import SwiftUI
 
 /// A menu item that runs a closure.
@@ -84,11 +84,20 @@ final class WidgetController: NSObject, ObservableObject, NSWindowDelegate {
     func add(_ design: Design, look: WidgetLook) {
         let p = Arranger.free(design.size.points, among: items.map(\.frame), in: area)
         items.append(WidgetItem(design: design, look: look, x: p.x, y: p.y)); save()
-        if design == .upNext { from.agenda.ask() }
+        if design == .upNext || design == .planner { from.agenda.ask() }
+        if design == .reminders { from.agenda.askReminders() }
     }
+    func edit(_ id: UUID, _ change: (inout WidgetItem) -> Void) { if let i = items.firstIndex(where: { $0.id == id }) { change(&items[i]); save() } }
     func remove(_ id: UUID) { before = items; items.removeAll { $0.id == id }; save() }
     func change(_ id: UUID, _ edit: (inout WidgetLook) -> Void) { if let i = items.firstIndex(where: { $0.id == id }) { edit(&items[i].look); save() } }
     func lookForAll(_ look: WidgetLook) { before = items; for i in items.indices { items[i].look = look }; save() }
+    /// Moves one from the window's small desktop. `done` lines it up with the others and keeps it.
+    func move(_ id: UUID, to p: CGPoint, done: Bool) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        let s = items[i].frame.size
+        items[i].x = min(max(0, p.x), max(0, area.width - s.width)); items[i].y = min(max(0, p.y), max(0, area.height - s.height))
+        if done { let q = Arranger.snap(items[i].frame, to: items.filter { $0.id != id }.map(\.frame)); items[i].x = q.x; items[i].y = q.y; save() } else { show() }
+    }
     func replace(_ new: [WidgetItem]) { before = items; items = new; save() }
     func surprise() { replace(Arranger.surprise(in: area)) }
     func goBack() { if let b = before { before = items; items = b; save() } }
@@ -117,7 +126,7 @@ final class WidgetController: NSObject, ObservableObject, NSWindowDelegate {
             if new { w.orderFrontRegardless() }
         }
         from.stats.running = items.contains { $0.design.needsStats }
-        from.agenda.running = items.contains { $0.design == .upNext }
+        from.agenda.running = items.contains { [.upNext, .planner, .reminders].contains($0.design) }
         onChange?(false)
     }
 
@@ -133,7 +142,7 @@ final class WidgetController: NSObject, ObservableObject, NSWindowDelegate {
         for d in Design.allCases where d.size == item.design.size && d != item.design {
             MenuAction.add(swap, "\(d.title) (\(d.group.title))") { [weak self] in
                 guard let self, let i = items.firstIndex(where: { $0.id == id }) else { return }
-                items[i].design = d; save(); if d == .upNext { from.agenda.ask() }
+                items[i].design = d; save(); if d == .upNext || d == .planner { from.agenda.ask() }; if d == .reminders { from.agenda.askReminders() }
             }
         }
         m.addItem(.separator())

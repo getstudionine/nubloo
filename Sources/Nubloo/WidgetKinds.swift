@@ -1,39 +1,42 @@
 import AppKit
-import DriftCore
+import NublooCore
 import SwiftUI
 
 enum WidgetSize: CaseIterable {
-    case small, strip, medium, large
+    case small, strip, medium, large, wide
     var points: CGSize {
         switch self {
         case .small: return CGSize(width: 164, height: 164)
         case .strip: return CGSize(width: 344, height: 74)
         case .medium: return CGSize(width: 344, height: 164)
         case .large: return CGSize(width: 344, height: 344)
+        case .wide: return CGSize(width: 860, height: 430)
         }
     }
 }
 
 enum WidgetGroup: String, CaseIterable {
-    case time, calendar, weather, music, battery, system
+    case time, calendar, personal, weather, music, battery, system
     var title: String { rawValue.capitalized }
 }
 
 /// Every widget there is. The raw value is saved, so it never changes.
 enum Design: String, Codable, CaseIterable {
-    case flip, dial, led, stack, dayArc, words
-    case date, monthLeft, month, week, year, upNext
-    case sky, weatherNow, hours, days, moon
-    case vinyl, cover, player, sleeve, playing
+    case flip, dial, led, neon, stack, hourglass, dayArc, words, tall, frost
+    case date, monthLeft, month, week, year, upNext, planner
+    case reminders, note, photo, photoWide
+    case sky, weatherNow, hours, days, moon, sunrise
+    case vinyl, cassette, cover, player, sleeve, playing
     case charge, cell
     case revs, memory, gauges, stick, drive, processor, network
 
     var group: WidgetGroup {
         switch self {
-        case .flip, .dial, .led, .stack, .dayArc, .words: return .time
-        case .date, .monthLeft, .month, .week, .year, .upNext: return .calendar
-        case .sky, .weatherNow, .hours, .days, .moon: return .weather
-        case .vinyl, .cover, .player, .sleeve, .playing: return .music
+        case .flip, .dial, .led, .neon, .stack, .hourglass, .dayArc, .words, .tall, .frost: return .time
+        case .date, .monthLeft, .month, .week, .year, .upNext, .planner: return .calendar
+        case .reminders, .note, .photo, .photoWide: return .personal
+        case .sky, .weatherNow, .hours, .days, .moon, .sunrise: return .weather
+        case .vinyl, .cassette, .cover, .player, .sleeve, .playing: return .music
         case .charge, .cell: return .battery
         case .revs, .memory, .gauges, .stick, .drive, .processor, .network: return .system
         }
@@ -51,7 +54,10 @@ enum Design: String, Codable, CaseIterable {
         case .drive: return "Hard Disk"
         case .dayArc: return "Day Arc"
         case .dial: return "Watch"
-        case .stack: return "Stacked"
+        case .stack: return "Rollers"
+        case .neon: return "Neon Sign"
+        case .hourglass: return "Hourglass"
+        case .cassette: return "Cassette"
         case .words: return "In Words"
         case .date: return "Tear-off"
         case .month: return "Month"
@@ -71,22 +77,34 @@ enum Design: String, Codable, CaseIterable {
         case .gauges: return "Dashboard"
         case .processor: return "Level Meter"
         case .network: return "Network"
+        case .tall: return "Tall Clock"
+        case .frost: return "Frosted Clock"
+        case .planner: return "Day Planner"
+        case .reminders: return "Reminders"
+        case .note: return "Note"
+        case .photo: return "Photo"
+        case .photoWide: return "Wide Photo"
+        case .sunrise: return "Sunrise"
         }
     }
     var size: WidgetSize {
         switch self {
-        case .dial, .stack, .date, .month, .weatherNow, .moon, .player, .sleeve, .charge, .revs, .memory: return .small
+        case .dial, .stack, .hourglass, .date, .month, .weatherNow, .moon, .player, .sleeve, .charge, .revs, .memory, .photo, .sunrise: return .small
         case .week, .playing, .cell: return .strip
-        case .flip, .led, .monthLeft, .sky, .cover, .stick, .drive, .network, .dayArc, .words, .year, .upNext, .hours, .days, .vinyl, .gauges, .processor: return .medium
+        case .flip, .led, .neon, .cassette, .monthLeft, .sky, .cover, .stick, .drive, .network, .dayArc, .words, .year, .upNext, .hours, .days, .vinyl, .gauges, .processor, .note, .photoWide: return .medium
+        case .planner, .reminders: return .large
+        case .tall, .frost: return .wide
         }
     }
     var corner: CGFloat { self == .dial ? 82 : 26 }
+    /// Holds something of the user's own, so it is only ever added by hand.
+    var isPersonal: Bool { group == .personal || self == .upNext || self == .planner }
     var needsStats: Bool { group == .system || group == .battery }
 }
 
 /// What a widget is made of: glass, nothing at all, or one of Cooper's palettes. Any mix works with any design.
 enum WidgetStyle: String, Codable, CaseIterable {
-    case glass, bare, night, paper, cream, apricot, rose, lilac, forest, ocean, crimson
+    case glass, bare, shade, night, paper, cream, apricot, rose, lilac, forest, ocean, crimson
     var title: String { rawValue.capitalized }
 
     init(from decoder: Decoder) throws {
@@ -102,7 +120,7 @@ enum WidgetStyle: String, Codable, CaseIterable {
             return Palette(top: rgb(a), bottom: rgb(b), text: rgb(c), accent: rgb(d), light: light)
         }
         switch self {
-        case .glass, .bare: return nil
+        case .glass, .bare, .shade: return nil
         case .night: return p(0x1B1C20, 0x0D0E11, 0xFFFFFF, 0xFF9F2E, false)
         case .paper: return p(0xFFFFFF, 0xF1F1EE, 0x17181A, 0xF0453A, true)
         case .cream: return p(0xFBE8CF, 0xF6DDBB, 0x2B2118, 0xC2571A, true)
@@ -151,6 +169,8 @@ struct WidgetItem: Codable, Equatable, Identifiable {
     var design: Design
     var look = WidgetLook()
     var x = 0.0, y = 0.0
+    /// What a note says, and which of the user's pictures a photo shows.
+    var text: String?, picture: String?
     var frame: CGRect { CGRect(origin: CGPoint(x: x, y: y), size: design.size.points) }
 }
 
@@ -164,6 +184,41 @@ struct Spot {
         switch across { case .left(let d): x = d; case .right(let d): x = area.width - d - s.width; case .middle(let d): x = area.width / 2 + d }
         switch down { case .top(let d): y = d; case .bottom(let d): y = area.height - d - s.height }
         return CGPoint(x: min(max(0, x), area.width - s.width).rounded(), y: min(max(0, y), area.height - s.height).rounded())
+    }
+}
+
+/// Widgets made to go with a picture: two styles from its main colour, and the user's other pictures in the photo widgets.
+enum Match {
+    /// The style most widgets wear, and the one that stands out.
+    static func styles(for c: RGB?) -> (main: WidgetStyle, accent: WidgetStyle) {
+        guard let c else { return (.night, .paper) }
+        let top = max(c.x, c.y, c.z), low = min(c.x, c.y, c.z), span = top - low
+        guard top > 0.06, span / top > 0.18 else { return (.night, .paper) }
+        var h: Float = top == c.x ? (c.y - c.z) / span : top == c.y ? 2 + (c.z - c.x) / span : 4 + (c.x - c.y) / span
+        h = (h < 0 ? h + 6 : h) * 60
+        switch h {
+        case ..<16, 345...: return (.night, .crimson)
+        case ..<70: return (.night, .apricot)
+        case ..<170: return (.forest, .cream)
+        case ..<250: return (.ocean, .paper)
+        case ..<295: return (.night, .lilac)
+        default: return (.night, .rose)
+        }
+    }
+
+    static func widgets(for colour: RGB?, photos: [String], in area: CGSize) -> [WidgetItem] {
+        let (main, accent) = styles(for: colour)
+        var all: [(Design, WidgetStyle, Spot.Across, Spot.Down, String?)] = [
+            (.neon, main, .left(36), .top(36), nil), (.cassette, accent, .left(36), .top(216), nil),
+            (.hourglass, main, .left(36), .top(396), nil), (.charge, accent, .left(216), .top(396), nil),
+            (.weatherNow, accent, .right(36), .top(36), nil), (.revs, main, .right(36), .top(216), nil)]
+        if let p = photos.first { all.append((.photo, main, .right(216), .top(36), p)) }
+        if photos.count > 1 { all.append((.photo, main, .right(216), .top(216), photos[1])) }
+        if photos.count > 2 { all.append((.photoWide, main, .right(36), .top(396), photos[2])) }
+        return all.map { d, style, across, down, picture in
+            let o = Spot(across: across, down: down).origin(d.size.points, in: area)
+            return WidgetItem(design: d, look: WidgetLook(style: style), x: o.x, y: o.y, picture: picture)
+        }
     }
 }
 
@@ -212,8 +267,7 @@ enum Arranger {
         let main = WidgetStyle.allCases.randomElement()!, other = Bool.random() ? main : WidgetStyle.allCases.randomElement()!
         var used = Set<Design>(), groups = Set<WidgetGroup>()
         return plans.randomElement()!.enumerated().compactMap { i, s in
-            // Up Next needs permission for the calendar, so it is only ever added by hand.
-            let open = Design.allCases.filter { $0.size == s.0 && !used.contains($0) && $0 != .upNext }
+            let open = Design.allCases.filter { $0.size == s.0 && !used.contains($0) && !$0.isPersonal }
             guard let d = (open.filter { !groups.contains($0.group) }.randomElement() ?? open.randomElement()) else { return nil }
             used.insert(d); groups.insert(d.group)
             let at = Spot(across: s.1, down: s.2).origin(d.size.points, in: area)

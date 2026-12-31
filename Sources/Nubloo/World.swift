@@ -1,5 +1,5 @@
 import AppKit
-import DriftCore
+import NublooCore
 import Metal
 
 /// Everything the wallpaper and the widgets share: the scene, the sky now, the weather and the music.
@@ -34,6 +34,32 @@ final class World: ObservableObject {
     @Published private(set) var scene = SceneKind.sky
     /// The picture that is shown, when the scene is one.
     private(set) var picture: String?, texture: MTLTexture?, pictureColour: RGB?
+    /// The wallpaper from the gallery whose colours the scene has. Nil for the sky, the aurora and pictures.
+    private(set) var wall: Wall?
+    var tint: [Uniforms.F] {
+        guard let t = wall?.tint, t.count == 3 else { return [] }
+        guard let p = tune.palette, Wall.palettes.indices.contains(p) else { return t }
+        return zip(Wall.palettes[p], t).map { .init($0.x, $0.y, $0.z, $1.w) }   // the scene keeps its own numbers
+    }
+    /// How the user likes every wallpaper: how it moves and looks. The colours go back to a wallpaper's own when another is chosen.
+    struct Tune: Codable, Equatable {
+        enum Motion: String, Codable, CaseIterable { case still, calm, lively }
+        var motion = Motion.calm, brightness = 1.0, colour = 1.0, music = true, soft = false, edges = false, grain = false, palette: Int?
+        /// Missing in settings saved before there was a Pulse.
+        var pulse: Bool?, strength: Double?
+        var speed: Double { motion == .lively ? 2.6 : 1 }
+        func fill(_ u: inout Uniforms) { u.adjust = .init(Float(brightness), Float(colour), edges ? 1 : 0, grain ? 1 : 0); u.extra.z = soft ? 1 : 0 }
+    }
+    @Published var tune = Tune() { didSet { if tune != oldValue, fixed == nil, let d = try? JSONEncoder().encode(tune) { store.set(d, forKey: "tune") } } }
+    /// The gallery's id of what is on the desktop, nil when no card matches it.
+    var current: String? {
+        switch scene {
+        case .picture: return picture.map { "picture:" + $0 }
+        case .aurora: return Wall.all.first { $0.kind == .aurora }?.id
+        case .sky: return Wall.all.first { $0.kind == .sky && $0.time == tryTime && $0.weather == tryWeather }?.id
+        default: return wall?.id
+        }
+    }
     /// The colour of the wallpaper, for widgets that match it: light enough to stand out on glass.
     var sceneColour: RGB {
         switch scene {
@@ -42,6 +68,8 @@ final class World: ObservableObject {
         case .sky:
             let c = moment.colours, warm = RGB(1.0, 0.80, 0.42), cool = RGB(0.74, 0.82, 1.0)
             return warm + (cool - warm) * c.night
+        default:
+            let c = tint.last.map { RGB($0.x, $0.y, $0.z) } ?? [1, 0.8, 0.5]; return c + (RGB(1, 1, 1) - c) * 0.22
         }
     }
     func night(at date: Date) -> Bool { (fixed != nil && date == fixed ? moment.sun : sun(at: date)).elevation < -0.8 }
@@ -60,7 +88,7 @@ final class World: ObservableObject {
     @Published private(set) var cover: NSImage?
     @Published private(set) var coverColour = RGB(0.30, 0.90, 0.62)
     private(set) var place: Place?
-    let stream = NowPlayingStream()
+    let stream = NowPlayingStream(), ear = Ear()
     private var weatherTimer: Timer?
     private var fetched = Date.distantPast
 
@@ -68,7 +96,10 @@ final class World: ObservableObject {
 
     init(renderer: Renderer) {
         self.renderer = renderer
-        if store.string(forKey: "scene") == "aurora" { scene = .aurora }
+        let saved = store.string(forKey: "scene") ?? ""
+        if let d = store.data(forKey: "tune"), let t = try? JSONDecoder().decode(Tune.self, from: d) { tune = t }
+        if saved == "aurora" { scene = .aurora }
+        if saved.hasPrefix("wall:"), let w = Wall.all.first(where: { $0.id == saved.dropFirst(5) }) { wall = w; scene = w.kind }
         tryTime = store.string(forKey: "tryTime").flatMap(TryTime.init)
         tryWeather = store.string(forKey: "tryWeather").flatMap(TryWeather.init)
         let table = (try? String(contentsOfFile: "/usr/share/zoneinfo/zone.tab", encoding: .utf8)) ?? ""
@@ -76,18 +107,43 @@ final class World: ObservableObject {
     }
 
     func show(_ kind: SceneKind) {
-        wanted += 1; picture = nil; texture = nil; scene = kind
+        wanted += 1; loading = nil; picture = nil; texture = nil; wall = nil; scene = kind
         store.set(kind == .aurora ? "aurora" : "sky", forKey: "scene")
     }
+
+    /// One from the gallery.
+    func show(_ w: Wall) {
+        tune.palette = nil
+        if let p = w.picture { show(picture: p); return }
+        if w.kind == .sky { tryTime = w.time; tryWeather = w.weather }
+        guard w.kind != .sky, w.kind != .aurora else { show(w.kind); return }
+        wanted += 1; loading = nil; picture = nil; texture = nil; wall = w; scene = w.kind
+        store.set("wall:" + w.id, forKey: "scene")
+    }
+
+    /// The photo that is being downloaded, by its gallery id, and what went wrong with the last one.
+    @Published private(set) var loading: String?
+    @Published private(set) var trouble: String?
+    /// Where the sky of the picture on the desktop ends.
+    @Published private(set) var skyline: Skyline?
+    /// Photos hold still, so that a clock can stand behind what is in them. Other pictures float and ripple.
+    var steady: Bool { scene == .picture && (skyline != nil || picture.flatMap(Photos.id) != nil) }
 
     /// Reads the picture first, away from the main thread, and then changes to it. One that can't be read changes nothing.
     func show(picture file: String) {
         wanted += 1; let mine = wanted, r = renderer
         Task {
-            let (t, c) = await Task.detached(priority: .userInitiated) { (Pictures.texture(file, r), Pictures.colour(file)) }.value
+            guard mine == wanted else { return }   // another wallpaper was chosen meanwhile
+            if Photos.id(file) != nil {
+                let keep = Set((store.stringArray(forKey: "liked") ?? []).map { $0.replacingOccurrences(of: "picture:", with: "") } + [picture].compactMap { $0 })
+                loading = "picture:" + file; trouble = nil
+                do { try await Photos.fetch(file, keep: keep) } catch { if mine == wanted { loading = nil; trouble = "That photo could not be downloaded. Check your connection." }; return }
+            }
+            let (t, c, l) = await Task.detached(priority: .userInitiated) { (Pictures.texture(file, r), Pictures.colour(file), Pictures.skyline(file)) }.value
             guard mine == wanted else { return }
+            loading = nil
             guard let t else { NSSound.beep(); return }
-            picture = file; texture = t; pictureColour = c; scene = .picture
+            skyline = l; picture = file; texture = t; pictureColour = c; wall = nil; scene = .picture
             store.set("picture:" + file, forKey: "scene")
         }
     }
@@ -112,8 +168,8 @@ final class World: ObservableObject {
             NSColor.white.withAlphaComponent(0.85).setFill(); NSBezierPath(ovalIn: CGRect(x: 38, y: 34, width: 44, height: 44)).fill()
             return true
         }
-        scene = s.scene; tryTime = s.time; picture = nil; texture = nil
-        if let p = s.picture { texture = Pictures.texture(p, renderer); pictureColour = Pictures.colour(p); picture = p; scene = .picture }
+        wall = nil; scene = s.scene; tryTime = s.time; picture = nil; texture = nil
+        if let p = s.picture { texture = Pictures.texture(p, renderer); skyline = Pictures.skyline(p); pictureColour = Pictures.colour(p); picture = p; scene = .picture }
     }
 
     func start() {
@@ -144,11 +200,12 @@ final class World: ObservableObject {
                     longitude: place?.longitude ?? Double(TimeZone.current.secondsFromGMT(for: date)) / 240)
     }
 
-    var moment: Moment {
+    var moment: Moment { moment(tryTime, tryWeather) }
+    func moment(_ time: TryTime?, _ sky: TryWeather?) -> Moment {
         let now = Date()
-        var m = Moment(sun: tryTime?.sun ?? sun(at: now), moonPhase: Moon.phase(now), southern: (place?.latitude ?? 40) < 0)
+        var m = Moment(sun: time?.sun ?? sun(at: now), moonPhase: Moon.phase(now), southern: (place?.latitude ?? 40) < 0)
         if let w = weather { m.cloud = w.cloud; m.rain = w.rain; m.snow = w.snow; m.fog = w.fog; m.wind = w.wind }
-        if let t = tryWeather?.weather { m.cloud = t.cloud; m.rain = t.rain; m.snow = t.snow; m.fog = t.fog }
+        if let t = sky?.weather { m.cloud = t.cloud; m.rain = t.rain; m.snow = t.snow; m.fog = t.fog }
         return m
     }
 

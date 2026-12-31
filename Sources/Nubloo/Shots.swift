@@ -1,8 +1,8 @@
 import AppKit
-import DriftCore
+import NublooCore
 import Metal
 
-/// `Drift --shots <folder>`: draws every kind of sky to PNG files and prints what each costs. No window is opened.
+/// `Nubloo --shots <folder>`: draws every kind of sky to PNG files and prints what each costs. No window is opened.
 enum Shots {
     static func run(_ folder: String) throws {
         let r = try Renderer(), w = 1920, h = 1080
@@ -34,5 +34,29 @@ enum Shots {
                 .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
             print(name.padding(toLength: 14, withPad: " ", startingAt: 0), String(format: "%.2f ms", costs.sorted()[6]))
         }
+        for wall in Wall.all where !wall.tint.isEmpty {
+            var u = Uniforms(); u.res = .init(Float(w), Float(h), 47, 1); u.scene = .init(0, Float(wall.kind.rawValue), 1, 0); u.setTint(from: [], to: wall.tint)
+            var costs: [Double] = []
+            for _ in 0..<8 { r.draw(u, into: t, wait: true); costs.append(r.lastCost) }
+            guard let image = r.image(u, width: w, height: h) else { continue }
+            try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: folder).appendingPathComponent("wall-\(wall.id).png"))
+            print(wall.id.padding(toLength: 14, withPad: " ", startingAt: 0), String(format: "%.2f ms", costs.sorted()[4]))
+        }
+    }
+}
+
+extension Shots {
+    /// `Nubloo --pulse <file>`: Pulse on a wallpaper, with made-up music. Listens to nothing.
+    @MainActor static func pulse(_ file: String) throws {
+        let r = try Renderer(), world = World(renderer: r), w = 1920, h = 1080
+        world.sample(Setup.shipped[0])
+        var u = Uniforms()
+        u.res = .init(Float(w), Float(h), 47, 1); u.scene = .init(0, Float(world.scene.rawValue), 1, 0)
+        world.moment.fill(&u, aspect: Double(w) / Double(h))
+        u.music = .init(1, 1.0, 0.36, 0.42)
+        let levels: [Float] = [1, 0.92, 0.75, 0.55, 0.62, 0.50, 0.42, 0.55, 0.36, 0.44, 0.30, 0.38]
+        u.setPulse(Ear.Heard(levels: levels, beat: 0.8), show: 1, strength: 1)
+        guard let i = r.image(u, to: world.texture, width: w, height: h) else { return }
+        try NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: file))
     }
 }

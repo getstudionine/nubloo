@@ -1,5 +1,5 @@
 import AppKit
-import DriftCore
+import NublooCore
 import Metal
 import SwiftUI
 
@@ -34,24 +34,46 @@ struct Setup {
     }
 
     static let shipped = [
-        Setup(id: "northern", name: "Northern", line: "Aurora over a lake, with a dark green dock", scene: .aurora, time: nil, picture: nil,
+        Setup(id: "northern", name: "Northern", line: "Aurora over a lake", scene: .aurora, time: nil, picture: nil,
               look: WidgetLook(), places: [
                 (.sky, nil, .left(36), .top(36)), (.date, .forest, .left(36), .top(216)), (.charge, .forest, .left(216), .top(216)),
                 (.vinyl, .forest, .right(36), .top(36)), (.dial, nil, .right(36), .top(216)), (.revs, nil, .right(216), .top(216))],
               hour: 22, cover: [[0.05, 0.35, 0.32], [0.35, 0.95, 0.65]],
               cooper: Look("glass", "#0B3B33", 0.45, "glass", "forest", ["playerCover", "cpuRing", "memoryRing"], ["#0C1D19", "#35D07F"])),
-        Setup(id: "golden-hour", name: "Golden Hour", line: "Sunset hills, with a warm glass dock", scene: .sky, time: .sunset, picture: nil,
+        Setup(id: "golden-hour", name: "Golden Hour", line: "Sunset hills, warm colours", scene: .sky, time: .sunset, picture: nil,
               look: WidgetLook(style: .apricot), places: [
                 (.words, .bare, .left(60), .top(50)), (.date, .cream, .right(396), .top(50)), (.cover, nil, .right(36), .top(50)),
                 (.monthLeft, .cream, .right(36), .top(230)), (.cell, nil, .right(36), .top(410))],
               hour: 18, cover: [[0.55, 0.20, 0.35], [1.0, 0.70, 0.40]],
               cooper: Look("glass", "#C2571A", 0.22, "original", "apricot", ["playerCover", "weatherNow", "cpuRing"], ["#7A3B5C", "#FFA85A"])),
-        Setup(id: "midnight", name: "Midnight", line: "Stars and the real moon, with a quiet dark dock", scene: .sky, time: .night, picture: nil,
+        Setup(id: "midnight", name: "Midnight", line: "Stars and the real moon, quiet dark colours", scene: .sky, time: .night, picture: nil,
               look: WidgetLook(style: .ocean), places: [
                 (.flip, nil, .left(36), .top(36)), (.sky, nil, .left(36), .top(216)), (.moon, .bare, .right(36), .top(36)),
                 (.gauges, nil, .left(36), .top(396)), (.playing, nil, .left(36), .top(576))],
               hour: 23, cover: [[0.08, 0.10, 0.28], [0.55, 0.62, 0.95]],
               cooper: Look("dark", "#101D38", 0.55, "graphite", "ocean", ["playerCover", "cpuRing", "disk"], ["#0D0E11", "#1C3157"])),
+        Setup(id: "blue-summit", name: "Fuji Evening", line: "A tall clock behind Mount Fuji", scene: .picture, time: nil, picture: Photos.file("fuji-sunset"),
+              look: WidgetLook(style: .shade), places: [
+                (.tall, nil, .middle(-430), .top(150)), (.month, nil, .left(36), .top(36)), (.weatherNow, nil, .left(36), .top(212)), (.sunrise, nil, .left(36), .top(388))],
+              hour: 18, cover: [[0.12, 0.18, 0.42], [0.75, 0.78, 0.95]],
+              cooper: Look("glass", "#25386F", 0.4, "glass", "ocean", ["playerCover", "weatherNow", "cpuRing"], ["#15203F", "#8E93C4"])),
+        Setup(id: "quiet-lake", name: "Frozen Lake", line: "Frosted hours behind Mount Cook", scene: .picture, time: nil, picture: Photos.file("mount-cook"),
+              look: WidgetLook(style: .bare, colour: .white), places: [
+                (.frost, nil, .left(260), .top(178)), (.dial, .glass, .left(36), .top(36)), (.month, .glass, .left(36), .top(212)), (.sunrise, .glass, .left(36), .top(388)), (.cell, .glass, .left(36), .top(624))],
+              hour: 21, cover: [[0.10, 0.13, 0.14], [0.85, 0.85, 0.82]],
+              cooper: Look("dark", "#1A2225", 0.5, "graphite", "night", ["playerCover", "cpuRing", "disk"], ["#101517", "#8F908C"])),
+        Setup(id: "crimson", name: "Crimson", line: "Red and black widgets that keep your own picture", scene: .picture, time: nil, picture: Photos.file("vitoria"),
+              look: WidgetLook(style: .crimson), places: [
+                (.flip, .night, .left(36), .top(36)), (.date, .paper, .left(36), .top(216)), (.revs, .night, .left(216), .top(216)), (.vinyl, nil, .left(36), .top(396)),
+                (.month, nil, .right(36), .top(36)), (.weatherNow, .paper, .right(36), .top(216)), (.charge, .night, .right(36), .top(396))],
+              hour: 22, cover: [[0.10, 0.03, 0.03], [0.90, 0.16, 0.18]],
+              cooper: Look("dark", "#3A0A0E", 0.5, "graphite", "crimson", ["playerCover", "cpuRing", "memoryRing"], ["#120608", "#D8202C"])),
+        Setup(id: "frost-web", name: "Frozen Web", line: "Red and black widgets, with room for two of your photos", scene: .picture, time: nil, picture: Photos.file("frost-web"),
+              look: WidgetLook(style: .night), places: [
+                (.date, .crimson, .left(36), .top(36)), (.hourglass, nil, .left(216), .top(36)), (.photoWide, nil, .left(36), .top(216)), (.cassette, .crimson, .left(36), .top(396)),
+                (.photo, nil, .right(36), .top(36)), (.dial, nil, .right(36), .top(216)), (.charge, .crimson, .right(36), .top(396))],
+              hour: 22, cover: [[0.10, 0.03, 0.03], [0.90, 0.16, 0.18]],
+              cooper: Look("dark", "#3A0A0E", 0.5, "graphite", "crimson", ["playerCover", "cpuRing", "memoryRing"], ["#14181C", "#D8202C"])),
     ]
 
     /// Those whose picture is on this Mac.
@@ -68,7 +90,7 @@ struct Setup {
     ]
 }
 
-/// `Drift --setups <folder>`: writes each setup's dock as looks.json, and a picture of the whole desktop once
+/// `Nubloo --setups <folder>`: writes each setup's dock as looks.json, and a picture of the whole desktop once
 /// Cooper has drawn those docks as dock-<id>.png in the same folder. Sample data only; no window is opened.
 @MainActor
 enum SetupPictures {
@@ -88,11 +110,11 @@ enum SetupPictures {
             m.moonPhase = 0.42; if s.id == "midnight" { m.sun.hourAngle = 185 }
             m.cloud = s.time == .sunset ? 0.42 : 0.12
             u.res = .init(Float(w), Float(h), 47, Float(scale)); u.scene = .init(0, Float(world.scene.rawValue), 1, 0)
-            m.fill(&u, aspect: size.width / size.height); u.extra.y = 3.7
+            m.fill(&u, aspect: size.width / size.height); u.extra.y = 3.7; u.extra.w = world.steady ? 1 : 0; u.setTint(from: [], to: world.tint)
             u.setGlass(items.filter { $0.look.style == .glass }.map { ($0.frame, $0.design.corner) })
             guard let ground = r.image(u, to: world.texture, width: w, height: h), let ctx = canvas(w, h) else { continue }
             ctx.draw(ground, in: CGRect(x: 0, y: 0, width: w, height: h)); ctx.scaleBy(x: scale, y: scale)
-            for i in items { put(WidgetFace(item: i, from: from), i.frame, ctx, size.height, scale) }
+            for i in items { put(WidgetFace(item: i, from: from, stage: Stage(size: size, origin: .zero)), i.frame, ctx, size.height, scale) }
             let bar = dock.cgImage(forProposedRect: nil, context: nil, hints: nil)!, wide = Double(bar.width) / scale, tall = Double(bar.height) / scale
             ctx.draw(bar, in: CGRect(x: (size.width - wide) / 2, y: 4, width: wide, height: tall))
             try NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("setup-\(s.id).png"))
@@ -113,7 +135,7 @@ enum SetupPictures {
         if let image = r.cgImage { ctx.draw(image, in: CGRect(x: f.minX, y: height - f.maxY, width: f.width, height: f.height)) }
     }
 
-    /// `Drift --widgets <file>`: every design three times, in different styles, on one sheet.
+    /// `Nubloo --widgets <file>`: every design three times, in different styles, on one sheet.
     static func sheet(_ file: String) throws {
         _ = NSApplication.shared
         let r = try Renderer(), from = sampled(Setup.shipped[1], r), wide = 1840.0
