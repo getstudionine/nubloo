@@ -65,4 +65,4 @@ swift run NublooChecks
 
 ## Licence
 
-© 2026 studio nine. All rights reserved.
+© 2027 studio nine. All rights reserved.
